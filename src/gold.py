@@ -1,7 +1,7 @@
-"""Tarea 4 (gold): una fila por paciente y día, lista para un dashboard.
+"""Task 4 (gold): one row per patient and day, ready for a dashboard.
 
-Métrica estrella: time-in-range (TIR), el % de lecturas entre 70 y 180 mg/dL.
-Es el estándar clínico para CGM; la meta habitual en adultos es más de 70%.
+Headline metric: time-in-range (TIR), the % of readings between 70 and 180
+mg/dL. It is the clinical standard for CGM; the usual adult goal is above 70%.
 """
 
 import argparse
@@ -9,21 +9,21 @@ import argparse
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-TARGET_MIN, TARGET_MAX = 70, 180  # rango clínico objetivo, en mg/dL
+TARGET_MIN, TARGET_MAX = 70, 180  # clinical target range, in mg/dL
 
 
 def build_patient_day(cgm, pump):
     in_range = F.col("glucose_mg_dl").between(TARGET_MIN, TARGET_MAX)
 
     cgm_daily = (
-        # El día se corta en UTC (la zona por defecto en serverless). Con
-        # pacientes reales habría que usar la hora local de cada uno.
+        # Days are cut in UTC (the serverless default time zone). With real
+        # patients we would have to use each one's local time.
         cgm.groupBy("patient_id", F.to_date("reading_ts").alias("day")).agg(
             F.round(F.avg("glucose_mg_dl"), 1).alias("avg_glucose_mg_dl"),
-            # Truco: el promedio de una columna de 0s y 1s ES la proporción.
-            # Como el CGM mide a intervalos fijos, % de lecturas = % de tiempo.
+            # Trick: the average of a column of 0s and 1s IS the proportion.
+            # A CGM measures at fixed intervals, so % of readings = % of time.
             F.round(100 * F.avg(in_range.cast("int")), 1).alias("time_in_range_pct"),
-            # De 288 posibles. Con pocas lecturas, el TIR no es confiable.
+            # Out of a possible 288. With few readings, TIR is not reliable.
             F.count("*").alias("reading_count"),
         )
     )
@@ -32,12 +32,12 @@ def build_patient_day(cgm, pump):
         F.count("*").alias("pump_event_count")
     )
 
-    # Agregamos cada lado ANTES del join. Al revés, cada lectura se repetiría
-    # por cada evento del día (288 x 4 filas) y el conteo saldría inflado.
-    # "full" conserva los días que solo tienen lecturas o solo tienen eventos.
+    # We aggregate each side BEFORE the join. The other way around, each reading
+    # would repeat for every event that day (288 x 4 rows), inflating the count.
+    # "full" keeps the days that only have readings or only have events.
     return (
         cgm_daily.join(pump_daily, on=["patient_id", "day"], how="full")
-        # Sin filas, un conteo es 0. El promedio se queda en NULL: no se midió.
+        # With no rows, a count is 0. The average stays NULL: nothing was measured.
         .fillna(0, subset=["reading_count", "pump_event_count"])
         .orderBy("patient_id", "day")
     )
@@ -58,7 +58,7 @@ def main():
     )
     gold.write.mode("overwrite").saveAsTable(f"{db}.gold_patient_day")
 
-    # Deja una muestra en el log del job: útil para enseñarla en vivo.
+    # Leave a sample in the job log: handy to show live.
     spark.table(f"{db}.gold_patient_day").show(10)
 
 

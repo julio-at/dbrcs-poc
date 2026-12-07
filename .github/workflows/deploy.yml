@@ -1,23 +1,23 @@
-# Pull request  -> solo valida.
-# Push a main   -> valida y despliega a prod.
-# Desplegar NO ejecuta el job: eso lo lanzas tú (`bundle run` o la UI).
+# Pull request  -> validate only.
+# Push to main  -> validate and deploy to prod.
+# Deploying does NOT run the job: you start it (`bundle run` or the UI).
 name: deploy
 
 on:
   pull_request:
   push:
     branches: [main]
-  workflow_dispatch: # botón "Run workflow" en la pestaña Actions
+  workflow_dispatch: # "Run workflow" button in the Actions tab
 
-# El workflow solo necesita leer el código, así que no pedimos más.
+# The workflow only needs to read the code, so we ask for nothing more.
 permissions:
   contents: read
 
-# Nunca dos deploys a la vez sobre el mismo target.
+# Never two deploys at once against the same target.
 concurrency: deploy-prod
 
-# La CLI lee estas variables sola; no hace falta ningún paso de login.
-# Se configuran en: Settings > Secrets and variables > Actions
+# The CLI reads these variables by itself; no login step is needed.
+# Set them in: Settings > Secrets and variables > Actions
 env:
   DATABRICKS_HOST: ${{ secrets.DATABRICKS_HOST }}
   DATABRICKS_CLIENT_ID: ${{ secrets.DATABRICKS_CLIENT_ID }}
@@ -28,7 +28,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
-      - uses: databricks/setup-cli@v1.30.0 # el tag fija la versión de la CLI
+      - uses: databricks/setup-cli@v1.30.0 # the tag pins the CLI version
 
       - run: databricks bundle validate -t prod
 

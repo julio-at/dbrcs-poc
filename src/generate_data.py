@@ -1,13 +1,13 @@
-"""Tarea 1: genera telemetría sintética y la deja como CSV en un volume de UC.
+"""Task 1: generate synthetic telemetry and drop it as CSV in a UC volume.
 
-Simula lo que en la vida real haría un sistema externo (la nube del fabricante
-del sensor): dejar archivos crudos en una "landing zone".
+It simulates what an external system (the sensor vendor's cloud) would do in
+real life: drop raw files in a "landing zone".
 
-Aquí NO hay Spark. Son ~80 mil filas: numpy y pandas sobran, y separar
-"generar" de "procesar" deja claro dónde empieza la pipeline de verdad.
+There is NO Spark here. It is ~80 thousand rows: numpy and pandas are plenty,
+and separating "generate" from "process" shows where the real pipeline starts.
 
-No hay PHI: los IDs son inventados y no generamos nombres ni fechas de
-nacimiento, porque la pipeline no los necesita (minimización de datos).
+There is no PHI: the IDs are made up, and we generate no names or birth dates
+because the pipeline does not need them (data minimization).
 """
 
 import argparse
@@ -16,51 +16,51 @@ import numpy as np
 import pandas as pd
 from faker import Faker
 
-SEED = 42  # misma semilla = mismos datos = sin sorpresas en la demo
-START_DATE = "2026-01-01"  # fija por la misma razón
-READINGS_PER_DAY = 288  # un CGM mide cada 5 minutos: 24 * 60 / 5
+SEED = 42  # same seed = same data = no surprises in the demo
+START_DATE = "2026-01-01"  # fixed for the same reason
+READINGS_PER_DAY = 288  # a CGM measures every 5 minutes: 24 * 60 / 5
 
-# Cuánto ruido inyectamos. Silver tiene que limpiar exactamente esto.
-NULL_RATE = 0.02  # el sensor perdió señal
-OUTLIER_RATE = 0.005  # el sensor falló y reportó un valor imposible
-DUPLICATE_RATE = 0.01  # el dispositivo reenvió la misma lectura
+# How much noise we inject. This is exactly what silver has to clean up.
+NULL_RATE = 0.02  # the sensor lost signal
+OUTLIER_RATE = 0.005  # the sensor failed and reported an impossible value
+DUPLICATE_RATE = 0.01  # the device sent the same reading again
 
 
 def simulate_patient(patient_id, device_id, days, rng):
-    """Devuelve (lecturas, eventos) de un paciente, todavía SIN ruido."""
+    """Return (readings, events) for one patient, still WITHOUT noise."""
     start = pd.Timestamp(START_DATE, tz="UTC")
-    minutes = np.arange(days * READINGS_PER_DAY) * 5  # minutos desde el inicio
+    minutes = np.arange(days * READINGS_PER_DAY) * 5  # minutes since the start
 
-    # Nivel base propio de cada paciente + una ondulación suave de 24 horas.
+    # A baseline level per patient + a gentle 24-hour wave.
     glucose = rng.uniform(100, 160) + 10 * np.sin(2 * np.pi * minutes / 1440)
 
     events = []
     for day in range(days):
-        # Un cambio de insulina basal cada medianoche.
+        # One basal insulin change every midnight.
         events.append((day * 1440, "basal_change", rng.uniform(0.5, 1.5)))
 
-        # Desayuno, almuerzo y cena, con hasta 45 min de variación.
+        # Breakfast, lunch and dinner, shifted by up to 45 min.
         for meal_hour in (8, 13, 20):
             meal = day * 1440 + meal_hour * 60 + int(rng.integers(-45, 46))
             events.append((meal, "bolus", rng.uniform(3, 10)))
 
-            # La comida sube la glucosa: pico a los 60 min y luego decae.
-            # t * e^(1 - t) vale 0 en t=0 y alcanza su máximo, 1, en t=1.
+            # Food raises glucose: it peaks at 60 min and then decays.
+            # t * e^(1 - t) is 0 at t=0 and reaches its maximum, 1, at t=1.
             t = np.clip((minutes - meal) / 60, 0, None)
             glucose += rng.uniform(30, 90) * t * np.exp(1 - t)
 
-        # De vez en cuando la bomba se ocluye y lanza una alarma.
+        # Every now and then the pump gets occluded and raises an alarm.
         if rng.random() < 0.1:
             events.append((day * 1440 + int(rng.integers(1440)), "alarm", None))
 
-    glucose += rng.normal(0, 8, len(minutes))  # imprecisión normal del sensor
+    glucose += rng.normal(0, 8, len(minutes))  # normal sensor imprecision
 
     readings = pd.DataFrame(
         {
             "patient_id": patient_id,
             "device_id": device_id,
             "reading_ts": start + pd.to_timedelta(minutes, unit="min"),
-            # Un CGM real solo reporta entre 40 y 400 mg/dL.
+            # A real CGM only reports between 40 and 400 mg/dL.
             "glucose_mg_dl": glucose.clip(40, 400).round(),
         }
     )
@@ -72,14 +72,14 @@ def simulate_patient(patient_id, device_id, days, rng):
 
 
 def duplicate_and_shuffle(df, rng):
-    """Reenvía algunas filas y desordena todo, como si llegaran por red."""
+    """Resend some rows and shuffle everything, as if it came over a network."""
     resent = df.sample(frac=DUPLICATE_RATE, random_state=rng)
     return pd.concat([df, resent]).sample(frac=1, random_state=rng)
 
 
 def add_sensor_noise(readings, rng):
-    """Mete nulos y valores imposibles en la columna de glucosa."""
-    dice = rng.random(len(readings))  # un dado por fila decide su destino
+    """Put nulls and impossible values in the glucose column."""
+    dice = rng.random(len(readings))  # one dice roll per row decides its fate
     is_null = dice < NULL_RATE
     is_outlier = (dice >= NULL_RATE) & (dice < NULL_RATE + OUTLIER_RATE)
 
@@ -105,7 +105,7 @@ def main():
     all_readings, all_events = [], []
     for _ in range(args.patients):
         readings, events = simulate_patient(
-            patient_id=fake.unique.bothify("PAT-#####"),  # p. ej. PAT-10432
+            patient_id=fake.unique.bothify("PAT-#####"),  # e.g. PAT-10432
             device_id=fake.unique.bothify("CGM-????-####").upper(),
             days=args.days,
             rng=rng,
@@ -113,18 +113,18 @@ def main():
         all_readings.append(readings)
         all_events.append(events)
 
-    # El orden importa: primero el ruido y después los duplicados, para que un
-    # duplicado sea copia EXACTA de la fila original (un reenvío, no otra medida).
+    # Order matters: noise first, duplicates second, so that a duplicate is an
+    # EXACT copy of the original row (a resend, not another measurement).
     cgm = pd.concat(all_readings, ignore_index=True)
     cgm = duplicate_and_shuffle(add_sensor_noise(cgm, rng), rng)
     pump = duplicate_and_shuffle(pd.concat(all_events, ignore_index=True), rng)
 
-    # Un volume se ve como una carpeta normal: pandas escribe sin saber de UC.
-    # Nombres fijos = cada corrida reemplaza los archivos en vez de acumularlos.
+    # A volume looks like a normal folder: pandas writes to it unaware of UC.
+    # Fixed names = each run replaces the files instead of piling them up.
     landing = f"/Volumes/{args.catalog}/{args.schema}/landing"
     cgm.to_csv(f"{landing}/cgm_readings.csv", index=False)
     pump.to_csv(f"{landing}/pump_events.csv", index=False)
-    print(f"{len(cgm)} lecturas CGM y {len(pump)} eventos de bomba en {landing}")
+    print(f"{len(cgm)} CGM readings and {len(pump)} pump events in {landing}")
 
 
 if __name__ == "__main__":

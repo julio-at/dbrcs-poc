@@ -1,7 +1,7 @@
-"""Tarea 3 (silver): convierte lo crudo en datos confiables.
+"""Task 3 (silver): turn raw data into trustworthy data.
 
-Tipa, valida, deduplica y ordena. Sigue habiendo una fila por lectura o evento:
-silver limpia, no agrega.
+It types, validates, deduplicates and sorts. There is still one row per reading
+or event: silver cleans, it does not aggregate.
 """
 
 import argparse
@@ -9,9 +9,9 @@ import argparse
 from pyspark.sql import SparkSession
 from pyspark.sql import functions as F
 
-# Rango que un CGM puede medir físicamente, en mg/dL. Fuera de esto no es un
-# paciente grave: es un error del sensor. No confundir con el rango CLÍNICO
-# 70-180 de gold. Aquí preguntamos "¿es un dato real?", allá "¿es saludable?".
+# The range a CGM can physically measure, in mg/dL. Anything outside it is not a
+# very sick patient: it is a sensor error. Do not confuse it with the CLINICAL
+# range 70-180 in gold. Here we ask "is it real data?", there "is it healthy?".
 SENSOR_MIN, SENSOR_MAX = 40, 400
 
 
@@ -20,21 +20,21 @@ def clean_cgm(bronze):
         bronze.select(
             "patient_id",
             "device_id",
-            # try_cast devuelve NULL si el valor no convierte. Un cast normal
-            # tumbaría el job, porque serverless usa modo ANSI (estricto).
+            # try_cast returns NULL if the value does not convert. A plain cast
+            # would crash the job, because serverless uses ANSI (strict) mode.
             F.col("reading_ts").try_cast("timestamp").alias("reading_ts"),
             F.col("glucose_mg_dl").try_cast("double").alias("glucose_mg_dl"),
         )
         .where(F.col("patient_id").isNotNull() & F.col("reading_ts").isNotNull())
-        # Este filtro también elimina los nulos: en SQL, NULL BETWEEN 40 AND 400
-        # da NULL, y where() solo conserva las filas que dan TRUE.
+        # This filter also drops the nulls: in SQL, NULL BETWEEN 40 AND 400 is
+        # NULL, and where() only keeps the rows that evaluate to TRUE.
         .where(F.col("glucose_mg_dl").between(SENSOR_MIN, SENSOR_MAX))
-        # Un paciente tiene una sola lectura por instante. Deduplicamos DESPUÉS
-        # de validar para que una lectura mala no le gane a una buena.
+        # A patient has a single reading per instant. We deduplicate AFTER
+        # validating so that a bad reading cannot win over a good one.
         .dropDuplicates(["patient_id", "reading_ts"])
-        # Ordenar al escribir agrupa los datos de un paciente en los mismos
-        # archivos, y filtrar por paciente lee menos. Ojo: una tabla no GARANTIZA
-        # orden al leer; si lo necesitas, pon ORDER BY en la consulta.
+        # Sorting on write groups a patient's data in the same files, so
+        # filtering by patient reads less. Careful: a table does not GUARANTEE
+        # order on read; if you need it, put ORDER BY in the query.
         .orderBy("patient_id", "reading_ts")
     )
 
@@ -45,11 +45,11 @@ def clean_pump(bronze):
             "patient_id",
             F.col("event_ts").try_cast("timestamp").alias("event_ts"),
             "event_type",
-            # NULL es válido aquí: una alarma no administra insulina.
+            # NULL is valid here: an alarm does not deliver insulin.
             F.col("insulin_units").try_cast("double").alias("insulin_units"),
         )
         .where(F.col("patient_id").isNotNull() & F.col("event_ts").isNotNull())
-        # event_type va en la clave: una alarma y un bolus pueden coincidir.
+        # event_type is part of the key: an alarm and a bolus can coincide.
         .dropDuplicates(["patient_id", "event_ts", "event_type"])
         .orderBy("patient_id", "event_ts")
     )

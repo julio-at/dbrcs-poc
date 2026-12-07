@@ -1,7 +1,8 @@
-"""Tarea 2 (bronze): copia los CSV del volume a tablas Delta, tal cual llegan.
+"""Task 2 (bronze): copy the CSVs from the volume to Delta tables, as they came.
 
-Regla de bronze: no limpiar, no filtrar, no corregir. Si mañana descubrimos un
-bug en silver, reprocesamos desde aquí sin volver a pedir datos al origen.
+The bronze rule: no cleaning, no filtering, no fixing. If we find a bug in
+silver tomorrow, we reprocess from here without asking the source for the data
+again.
 """
 
 import argparse
@@ -16,21 +17,21 @@ def main():
     parser.add_argument("--schema", required=True)
     args = parser.parse_args()
 
-    # En serverless la sesión ya existe; getOrCreate() solo se conecta a ella.
+    # On serverless the session already exists; getOrCreate() just connects to it.
     spark = SparkSession.builder.getOrCreate()
     landing = f"/Volumes/{args.catalog}/{args.schema}/landing"
 
     for name in ("cgm_readings", "pump_events"):
         (
-            # Sin inferSchema, todas las columnas quedan como STRING. Es a
-            # propósito: un valor mal formado entra igual y lo juzga silver.
+            # Without inferSchema, every column stays a STRING. That is on
+            # purpose: a malformed value still gets in, and silver judges it.
             spark.read.option("header", True)
             .csv(f"{landing}/{name}.csv")
-            # Única columna que agregamos: cuándo entró el dato (auditoría).
+            # The only column we add: when the data came in (auditing).
             .withColumn("ingested_at", F.current_timestamp())
-            # Delta es el formato por defecto, no hace falta .format("delta").
-            # overwrite = correrlo dos veces da el mismo resultado. En un caso
-            # real sería append incremental con Auto Loader.
+            # Delta is the default format, so .format("delta") is not needed.
+            # overwrite = running it twice gives the same result. A real case
+            # would be an incremental append with Auto Loader.
             .write.mode("overwrite")
             .saveAsTable(f"{args.catalog}.{args.schema}.bronze_{name}")
         )

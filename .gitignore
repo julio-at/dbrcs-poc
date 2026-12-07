@@ -1,7 +1,7 @@
-# Estado local del bundle (caché de deploy, por máquina). Nunca se commitea.
+# Local bundle state (deploy cache, per machine). Never commit it.
 .databricks/
 
-# Credenciales: por si algún día caen aquí por accidente.
+# Credentials, in case they ever land here by accident.
 .env
 .databrickscfg
 
