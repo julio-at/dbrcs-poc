@@ -1,0 +1,11 @@
+# Estado local del bundle (caché de deploy, por máquina). Nunca se commitea.
+.databricks/
+
+# Credenciales: por si algún día caen aquí por accidente.
+.env
+.databrickscfg
+
+# Python / macOS
+__pycache__/
+.venv/
+.DS_Store

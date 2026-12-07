@@ -1,0 +1,134 @@
+# Databricks Asset Bundle (DAB): TODO lo que se despliega está en este archivo.
+# La idea central: el job, el schema y el volume son código versionado en git,
+# no clicks en la UI. `databricks bundle deploy` compara y aplica la diferencia.
+
+bundle:
+  name: glucose-poc
+  # Desde la 1.3 los bundles nuevos usan el "direct deployment engine": la CLI
+  # llama directo a las APIs de Databricks, sin Terraform por debajo.
+  # Esta línea hace fallar el deploy temprano si alguien trae una CLI vieja.
+  databricks_cli_version: ">= 1.3.0"
+
+# ---------------------------------------------------------------------------
+# Lo que TÚ rellenas
+# ---------------------------------------------------------------------------
+variables:
+  catalog:
+    description: Catalog de Unity Catalog. Debe existir ANTES del deploy.
+    default: CHANGE_ME # <-- TODO: nombre de tu catalog
+  schema:
+    description: Schema que crea el bundle. NO debe existir antes del deploy.
+    default: glucose_poc # <-- opcional: cámbialo si quieres otro nombre
+
+# ¿Y el workspace host? A propósito NO está aquí: la CLI lo toma del entorno.
+#   - En tu laptop: del perfil que crea `databricks auth login`.
+#   - En CI:        del secret DATABRICKS_HOST.
+# Así el mismo archivo sirve para cualquier workspace sin editarlo.
+
+# ---------------------------------------------------------------------------
+# Targets: mismo código, distinto destino
+# ---------------------------------------------------------------------------
+targets:
+  dev:
+    default: true
+    # "development" antepone "dev_<usuario>_" al schema y "[dev <usuario>]" al
+    # job. Dos personas pueden desplegar a la vez sin pisarse.
+    mode: development
+
+  prod:
+    # "production" usa los nombres limpios y activa validaciones extra.
+    # Lo despliega el service principal desde CI. Si lo intenta una persona, la
+    # CLI lo rechaza por no haber root_path: nos sirve de protección, así que no
+    # lo definimos. (En CI eso mismo sale como "Recommendation": es esperado.)
+    mode: production
+
+# ---------------------------------------------------------------------------
+# Recursos
+# ---------------------------------------------------------------------------
+resources:
+  # Unity Catalog organiza todo en tres niveles: catalog.schema.objeto
+  schemas:
+    glucose:
+      catalog_name: ${var.catalog}
+      name: ${var.schema}
+      comment: PoC medallion con telemetría de glucosa 100% sintética
+
+  # Un volume es a los ARCHIVOS lo que una tabla es a las filas: almacenamiento
+  # gobernado por UC. Es el reemplazo moderno de DBFS root.
+  volumes:
+    landing:
+      catalog_name: ${var.catalog}
+      # Referenciamos el recurso (no ${var.schema}) por dos razones: hereda el
+      # prefijo de dev, y le dice al bundle que cree el schema primero.
+      schema_name: ${resources.schemas.glucose.name}
+      name: landing
+      volume_type: MANAGED
+
+  jobs:
+    glucose_pipeline:
+      name: glucose-pipeline
+
+      # Serverless con arranque rápido. La alternativa, STANDARD, es más barata
+      # pero puede tardar varios minutos en arrancar: mala idea en vivo.
+      performance_target: PERFORMANCE_OPTIMIZED
+
+      # Parámetros del job: se cambian al ejecutar, sin redesplegar.
+      parameters:
+        - name: patients
+          default: "20"
+        - name: days
+          default: "14"
+
+      # No hay ningún bloque de cluster: eso es lo que hace al job serverless.
+      # Como las tareas son scripts .py (no notebooks), serverless exige
+      # declarar un environment: la versión base + las librerías pip.
+      environments:
+        - environment_key: default
+          spec:
+            environment_version: "6" # Python 3.12; ya trae numpy y pandas
+            dependencies:
+              - faker==40.69.0 # versión fija = demo reproducible
+
+      # El DAG es una línea recta: generate_data -> bronze -> silver -> gold
+      tasks:
+        - task_key: generate_data
+          environment_key: default
+          spark_python_task:
+            python_file: src/generate_data.py
+            parameters:
+              - --catalog=${var.catalog}
+              - --schema=${resources.schemas.glucose.name}
+              # ${...}   lo resuelve el bundle al DESPLEGAR.
+              # {{...}}  lo resuelve Databricks al EJECUTAR.
+              - --patients={{job.parameters.patients}}
+              - --days={{job.parameters.days}}
+
+        - task_key: bronze
+          depends_on:
+            - task_key: generate_data
+          environment_key: default
+          spark_python_task:
+            python_file: src/bronze.py
+            parameters:
+              - --catalog=${var.catalog}
+              - --schema=${resources.schemas.glucose.name}
+
+        - task_key: silver
+          depends_on:
+            - task_key: bronze
+          environment_key: default
+          spark_python_task:
+            python_file: src/silver.py
+            parameters:
+              - --catalog=${var.catalog}
+              - --schema=${resources.schemas.glucose.name}
+
+        - task_key: gold
+          depends_on:
+            - task_key: silver
+          environment_key: default
+          spark_python_task:
+            python_file: src/gold.py
+            parameters:
+              - --catalog=${var.catalog}
+              - --schema=${resources.schemas.glucose.name}
