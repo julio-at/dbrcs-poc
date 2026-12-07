@@ -1,4 +1,6 @@
-# Databricks Asset Bundle (DAB): EVERYTHING that gets deployed is in this file.
+# Declarative Automation Bundle (formerly Databricks Asset Bundle, or DAB).
+# EVERYTHING that gets deployed is in this file.
+#
 # The core idea: the job, the schema and the volume are code versioned in git,
 # not clicks in the UI. `databricks bundle deploy` diffs and applies the changes.
 

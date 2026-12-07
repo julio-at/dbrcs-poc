@@ -1,7 +1,8 @@
 # glucose-poc
 
-Minimal Azure Databricks PoC: an Asset Bundle that deploys a serverless
-medallion pipeline on **100% synthetic (no PHI)** glucose telemetry.
+Minimal Azure Databricks PoC: a Declarative Automation Bundle (formerly Databricks
+Asset Bundle) that deploys a serverless medallion pipeline on **100% synthetic
+(no PHI)** glucose telemetry.
 
 ```
 generate_data ──> landing volume ──> bronze ──> silver ──> gold
